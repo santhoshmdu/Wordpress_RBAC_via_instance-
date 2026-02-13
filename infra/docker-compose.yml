@@ -1,0 +1,124 @@
+services:
+  traefik:
+    image: traefik:v2.10
+    container_name: traefik
+    user: "0:0" # Force root for accessing docker socket
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8080:8080" # Dashboard
+    volumes:
+      - //./pipe/docker_engine:/var/run/docker.sock:ro
+    security_opt:
+      - label:disable
+    networks:
+      - cms_network
+
+  db:
+    image: mysql:8.0
+    container_name: db
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: rbac_db
+    ports:
+      - "3307:3306" # Expose on 3307 to avoid XAMPP 3306 conflict for local tools
+    volumes:
+      - ./mysql_data:/var/lib/mysql
+      - ./backup.sql:/docker-entrypoint-initdb.d/backup.sql
+    networks:
+      - cms_network
+
+  adminer:
+    image: adminer
+    container_name: adminer
+    ports:
+      - "8082:8080"
+    networks:
+      - cms_network
+
+  wordpress:
+    image: wordpress:latest
+    container_name: wordpress
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: password
+      WORDPRESS_DB_NAME: rbac_db
+    ports:
+      - "8081:80"
+    volumes:
+      - ../runtime/wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins
+      - ../wordpress/wp-content/plugins/wp-rbac-integration:/var/www/html/wp-content/plugins/wp-rbac-integration
+      - ./config/wp-config.php:/var/www/html/wp-config.php
+      - ./config/.htaccess:/var/www/html/.htaccess
+    networks:
+      - cms_network
+    labels:
+      - "traefik.enable=true"
+      # Rule: Match /main-test, /user_*, or standard WP paths. 
+      # Rule: Match /main-test or standard WP paths. 
+      - "traefik.http.routers.wordpress.rule=PathPrefix(`/main-test`) || PathPrefix(`/wp-`)"
+      - "traefik.http.routers.wordpress.priority=100"
+      - "traefik.http.services.wordpress.loadbalancer.server.port=80"
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8001:8000" # Match project standard
+    volumes:
+      - ../backend:/app
+      - ../snapshots:/app/snapshots
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DATABASE_URL: mysql+pymysql://root:password@db:3306/rbac_db
+      SECRET_KEY: supersecretkey
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      SNAPSHOT_DIR: /app/snapshots
+      CMS_NETWORK: rbac_cms_network
+      WORDPRESS_URL: http://wordpress:80
+    networks:
+      - cms_network
+    depends_on:
+      - db
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.backend.rule=PathPrefix(`/api`) || PathPrefix(`/auth`) || PathPrefix(`/users`) || PathPrefix(`/roles`) || PathPrefix(`/instances`) || PathPrefix(`/deltas`) || PathPrefix(`/snapshots`) || PathPrefix(`/promotions`) || PathPrefix(`/dashboard`) || PathPrefix(`/workspace`) || PathPrefix(`/admin`) || PathPrefix(`/superadmin`)"
+      - "traefik.http.routers.backend.priority=200"
+      - "traefik.http.services.backend.loadbalancer.server.port=8000"
+
+  frontend:
+    build:
+      context: ../admin-panel
+      dockerfile: Dockerfile
+    container_name: admin-panel
+    command: npm run dev -- --host
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../admin-panel:/app
+      - /app/node_modules
+    environment:
+      VITE_API_URL: http://localhost:8001
+    networks:
+      - cms_network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.frontend.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.frontend.priority=1"
+      - "traefik.http.services.frontend.loadbalancer.server.port=5173"
+
+networks:
+  cms_network:
+    name: rbac_cms_network
+
+volumes:
+  db_data:

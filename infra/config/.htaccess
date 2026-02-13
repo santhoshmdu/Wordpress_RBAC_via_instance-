@@ -1,0 +1,37 @@
+# BEGIN RBAC Multi-Instance Logic
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+
+# 1. Strip virtual instance prefixes internally so Apache finds the files
+#    BUT keep the REQUEST_URI intact for wp-config.php logic.
+
+# Main-Test Instance
+RewriteRule ^main-test/(.*)$ $1 [L,QSA]
+
+# User Instances (user_... or u-...)
+RewriteRule ^(user_[^/]+|u-[^/]+)/(.*)$ $2 [L,QSA]
+
+# Superadmin Alias
+RewriteRule ^superadmin/(.*)$ $1 [L,QSA]
+
+# Generic User Instance - any path that starts with alphanumeric and is not a WP dir
+# Skip if it's a real file/dir or known WP paths
+RewriteCond %{REQUEST_URI} !^/(wp-admin|wp-content|wp-includes|wp-json|favicon\.ico|robots\.txt)
+RewriteCond %{REQUEST_URI} ^/([a-zA-Z0-9][a-zA-Z0-9_-]*)/(.*)$
+RewriteRule ^([a-zA-Z0-9][a-zA-Z0-9_-]*)/(.*)$ $2 [L,QSA]
+
+# Standard WordPress Loop
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END RBAC Multi-Instance Logic
+
+# BEGIN WordPress
+# The directives (lines) between "BEGIN WordPress" and "END WordPress" are
+# dynamically generated, and should only be modified via WordPress filters.
+# Any changes to the directives between these markers will be overwritten.
+
+# END WordPress

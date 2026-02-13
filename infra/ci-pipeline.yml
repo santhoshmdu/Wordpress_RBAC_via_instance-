@@ -1,0 +1,31 @@
+name: CMS CI/CD
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Build Backend
+      run: docker build -t cms-backend ./backend
+      
+    - name: Build Frontend
+      run: docker build -t cms-frontend ./frontend
+      
+    - name: Test
+      run: |
+        # Run backend tests
+        # python -m pytest ...
+        echo "Running tests..."
+
+  deploy-prod:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Deploy to K8s / Docker Swarm
+        run: echo "Deploying infrastructure..."
